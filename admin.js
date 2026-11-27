@@ -1,24 +1,14 @@
-(async () => {
+(() => {
   const $ = selector => document.querySelector(selector);
   const dialog = $('#adminDialog');
   const itemDialog = $('#adminItemDialog');
   const passwordDialog = $('#adminPasswordDialog');
   const storageKey = 'montezumaAdminContentV2';
-  const passwordKey = 'montezumaAdminPasswordV1';
-  const cloud = window.montezumaSupabase;
-  const db = window.supabase && cloud?.url && cloud?.anonKey && !cloud.url.includes('SEU-PROJETO')
-    ? window.supabase.createClient(cloud.url, cloud.anonKey) : null;
-  let cloudContent = null;
-  if (db) {
-    const { data, error } = await db.from('site_content').select('content').eq('id', 1).maybeSingle();
-    if (error) console.error('Falha ao carregar conteúdo online:', error.message);
-    else cloudContent = data?.content || null;
-  }
+  const supabase = window.montezumaSupabase || null;
   let editingRecord = null;
   let previousValue = null;
   let previousWasChanged = false;
   const changedRecords = new Set();
-  let editMode = false;
 
   const candidates = Array.from(document.querySelectorAll('h1,h2,h3,h4,p,figcaption,[data-i18n],img'))
     .filter(element => !element.closest('#adminDialog,#adminItemDialog,#adminPasswordDialog,script,style'));
@@ -36,24 +26,17 @@
     return record;
   });
   const recordById = new Map(records.map(record => [String(record.index), record]));
+  const originals = new Map(records.map(record => [record.index, {
+    html: record.type === 'text' ? record.element.innerHTML : '',
+    src: record.type === 'image' ? record.element.getAttribute('src') || '' : '',
+    alt: record.type === 'image' ? record.element.alt || '' : ''
+  }]));
 
-  let savedContent = cloudContent || {};
-  if (!cloudContent) {
-    try { savedContent = JSON.parse(localStorage.getItem(storageKey) || '{}'); } catch {}
-  }
-  records.forEach(record => {
-    const value = savedContent[record.index];
-    if (value === undefined) return;
-    const initial = currentValue(record);
-    const savedSrc = typeof value === 'string' ? value : value && value.src;
-    const differs = record.type === 'image'
-      ? savedSrc && savedSrc !== initial.src || Boolean(value && value.altEdited)
-      : typeof value === 'string' && value !== initial;
-    if (differs) {
-      apply(record, value);
-      changedRecords.add(record.index);
-    }
-  });
+  let savedContent = {};
+  try {
+    savedContent = JSON.parse(localStorage.getItem(storageKey) || '{}');
+  } catch {}
+  const localContent = savedContent;
 
   function currentValue(record) {
     if (record.type === 'image') {
@@ -79,56 +62,135 @@
     }
   }
 
-  async function hash(value) {
-    const bytes = new TextEncoder().encode(value);
-    const digest = await crypto.subtle.digest('SHA-256', bytes);
-    return Array.from(new Uint8Array(digest)).map(byte => byte.toString(16).padStart(2, '0')).join('');
+  function applyContent(content) {
+    if (!content || typeof content !== 'object' || Array.isArray(content)) return;
+    records.forEach(record => {
+      const value = content[record.index];
+      if (value !== undefined) apply(record, value);
+    });
   }
+
+  records.forEach(record => {
+    const value = localContent[record.index];
+    if (value === undefined) return;
+    const initial = record.type === 'image'
+      ? { src: originals.get(record.index).src, alt: originals.get(record.index).alt }
+      : record.element.textContent;
+    const savedSrc = typeof value === 'string' ? value : value && value.src;
+    const differs = record.type === 'image'
+      ? savedSrc && savedSrc !== initial.src || Boolean(value && value.altEdited)
+      : typeof value === 'string' && value !== initial;
+    if (differs) {
+      apply(record, value);
+      changedRecords.add(record.index);
+    }
+  });
+
+  function restoreOriginals() {
+    records.forEach(record => {
+      const original = originals.get(record.index);
+      if (record.type === 'image') {
+        record.element.setAttribute('src', original.src);
+        record.element.alt = original.alt;
+        record.element.removeAttribute('data-admin-alt-edited');
+      } else {
+        record.element.innerHTML = original.html;
+        record.element.removeAttribute('data-admin-edited');
+      }
+    });
+  }
+
+  let cloudLoadError = null;
+  async function loadCloudContent() {
+    if (!supabase) return false;
+    try {
+      const { data, error } = await supabase
+        .from('site_content')
+        .select('content')
+        .eq('id', 1)
+        .maybeSingle();
+      if (error) throw error;
+      if (data && data.content && typeof data.content === 'object' && !Array.isArray(data.content)) {
+        restoreOriginals();
+        savedContent = data.content;
+        applyContent(savedContent);
+        changedRecords.clear();
+        try { localStorage.setItem(storageKey, JSON.stringify(savedContent)); } catch {}
+      }
+      cloudLoadError = null;
+      return true;
+    } catch (error) {
+      cloudLoadError = error;
+      console.warn('Não foi possível carregar o conteúdo do Supabase.', error);
+      return false;
+    }
+  }
+  const cloudReady = loadCloudContent();
 
   const editorBar = document.createElement('div');
   editorBar.id = 'adminEditBar';
   editorBar.className = 'admin-edit-bar';
   editorBar.hidden = true;
-  editorBar.innerHTML = '<div class="admin-edit-copy"><strong>Modo de edição ligado</strong><span>Clique em qualquer texto ou foto que deseja trocar.</span><small id="adminStatus">As mudanças salvas ficam neste navegador.</small></div><div class="admin-edit-buttons"><button type="button" id="adminPasswordChange">Trocar senha</button><button type="button" id="adminSave" class="admin-primary">Salvar alterações</button><button type="button" id="adminLogout" class="admin-secondary">Terminar</button></div>';
+  editorBar.innerHTML = '<div class="admin-edit-copy"><strong>Modo de edição ligado</strong><span>Clique em qualquer texto ou foto que deseja trocar.</span><small id="adminStatus">As mudanças serão salvas online.</small></div><div class="admin-edit-buttons"><button type="button" id="adminPasswordChange">Trocar senha</button><button type="button" id="adminSave" class="admin-primary">Salvar alterações</button><button type="button" id="adminLogout" class="admin-secondary">Terminar</button></div>';
   document.body.append(editorBar);
 
+  async function uploadEditedImage(record, src) {
+    if (!supabase) throw new Error('A conexão com o Supabase não está configurada.');
+    const blob = await fetch(src).then(response => response.blob());
+    let unique = String(Date.now()) + '-' + Math.random().toString(36).slice(2);
+    if (window.crypto && typeof window.crypto.randomUUID === 'function') unique = window.crypto.randomUUID();
+    const path = 'site-content/' + record.index + '-' + unique + '.webp';
+    const { error } = await supabase.storage.from('site-media').upload(path, blob, {
+      contentType: 'image/webp',
+      cacheControl: '3600',
+      upsert: false
+    });
+    if (error) throw error;
+    return supabase.storage.from('site-media').getPublicUrl(path).data.publicUrl;
+  }
+
   async function saveChanges() {
-    if (!db) {
-      $('#adminStatus').textContent = 'Configure o Supabase para ativar o salvamento online.';
+    const saveButton = $('#adminSave');
+    if (!supabase) {
+      $('#adminStatus').textContent = 'Conexão pendente: configure o Supabase antes de salvar online.';
       return false;
     }
+    if (saveButton) saveButton.disabled = true;
+    $('#adminStatus').textContent = 'Salvando no site online…';
     try {
+      await cloudReady;
       const values = { ...savedContent };
       for (const index of changedRecords) {
         const record = recordById.get(String(index));
         if (!record) continue;
         const value = currentValue(record);
-        if (record.type === 'image' && value.src.startsWith('data:image/')) {
-          const blob = await (await fetch(value.src)).blob();
-          const path = `site/${index}-${Date.now()}.webp`;
-          const { error: uploadError } = await db.storage.from('site-media').upload(path, blob, {
-            upsert: true, contentType: blob.type || 'image/webp', cacheControl: '3600'
-          });
-          if (uploadError) throw uploadError;
-          const { data: publicData } = db.storage.from('site-media').getPublicUrl(path);
-          values[index] = { src: publicData.publicUrl, alt: value.alt, altEdited: value.altEdited };
+        if (record.type === 'image') {
+          if (value.src.startsWith('data:image/')) {
+            value.src = await uploadEditedImage(record, value.src);
+            apply(record, value);
+          }
+          values[index] = value.altEdited ? value : { src: value.src };
         } else {
-          values[index] = record.type === 'image' && !value.altEdited ? { src: value.src } : value;
+          values[index] = value;
         }
       }
-      const { error } = await db.from('site_content').upsert({
-        id: 1, content: values, updated_at: new Date().toISOString()
-      });
+      const { error } = await supabase.from('site_content').upsert({
+        id: 1,
+        content: values,
+        updated_at: new Date().toISOString()
+      }, { onConflict: 'id' });
       if (error) throw error;
       savedContent = values;
-      localStorage.setItem(storageKey, JSON.stringify(values));
       changedRecords.clear();
-      $('#adminStatus').textContent = 'Publicado online! Todos os visitantes já podem ver as alterações.';
+      try { localStorage.setItem(storageKey, JSON.stringify(values)); } catch {}
+      $('#adminStatus').textContent = 'Pronto! As mudanças já aparecem para todos no site.';
       return true;
     } catch (error) {
-      console.error(error);
-      $('#adminStatus').textContent = 'Erro ao publicar: ' + (error.message || 'verifique a conexão e as configurações.');
+      console.error('Falha ao salvar no Supabase.', error);
+      $('#adminStatus').textContent = 'Não salvou online. Confirme se o Supabase foi configurado e se seu e-mail está autorizado.';
       return false;
+    } finally {
+      if (saveButton) saveButton.disabled = false;
     }
   }
 
@@ -163,12 +225,9 @@
     editingRecord = record;
     previousValue = currentValue(record);
     previousWasChanged = changedRecords.has(record.index);
-    const title = record.type === 'image'
-      ? 'Trocar esta foto'
-      : 'Mudar este texto';
-    $('#adminItemTitle').textContent = title;
+    $('#adminItemTitle').textContent = record.type === 'image' ? 'Trocar esta foto' : 'Mudar este texto';
     $('#adminItemDescription').textContent = record.type === 'image'
-      ? 'Escolha uma foto do seu computador. Ela será ajustada automaticamente.'
+      ? 'Escolha uma foto do seu computador. Ela será ajustada automaticamente e guardada online.'
       : 'Digite o texto novo e veja a mudança na página.';
     $('#adminTextEditArea').hidden = record.type === 'image';
     $('#adminPhotoEditArea').hidden = record.type !== 'image';
@@ -181,7 +240,10 @@
     itemDialog.showModal();
 
     $('#adminItemText').oninput = () => { apply(record, $('#adminItemText').value); changedRecords.add(record.index); };
-    $('#adminItemAlt').oninput = () => { apply(record, { src: record.element.getAttribute('src') || '', alt: $('#adminItemAlt').value, altEdited: true }); changedRecords.add(record.index); };
+    $('#adminItemAlt').oninput = () => {
+      apply(record, { src: record.element.getAttribute('src') || '', alt: $('#adminItemAlt').value, altEdited: true });
+      changedRecords.add(record.index);
+    };
     $('#adminItemPhoto').onchange = async () => {
       const file = $('#adminItemPhoto').files && $('#adminItemPhoto').files[0];
       if (!file) return;
@@ -193,7 +255,7 @@
         changedRecords.add(record.index);
         $('#adminItemPreview').src = src;
         $('#adminItemAlt').value = value.alt;
-        $('#adminPhotoError').textContent = 'Foto pronta. Toque em “Salvar esta foto”.';
+        $('#adminPhotoError').textContent = 'Foto pronta. Toque em “Salvar esta foto” para enviar ao site.';
       } catch (error) {
         $('#adminPhotoError').textContent = error.message || 'Não foi possível usar esta foto.';
         $('#adminItemPhoto').value = '';
@@ -219,10 +281,17 @@
     previousValue = null;
     previousWasChanged = false;
   });
-  $('#adminItemSave').addEventListener('click', () => {
+  $('#adminItemSave').addEventListener('click', async () => {
     if (!editingRecord) return;
+    const button = $('#adminItemSave');
+    button.disabled = true;
     if (editingRecord.type === 'text') apply(editingRecord, $('#adminItemText').value);
-    if (!(await saveChanges())) return;
+    const saved = await saveChanges();
+    button.disabled = false;
+    if (!saved) {
+      $('#adminPhotoError').textContent = 'Não foi possível salvar no site online. Confira a configuração do Supabase.';
+      return;
+    }
     editingRecord = null;
     previousValue = null;
     previousWasChanged = false;
@@ -246,65 +315,84 @@
     document.body.classList.add('admin-editing');
     editorBar.hidden = false;
     document.addEventListener('click', interceptEditClick, true);
-    $('#adminStatus').textContent = 'Clique em um texto ou foto. As mudanças salvas ficam neste navegador.';
+    $('#adminStatus').textContent = 'Clique em um texto ou foto. O botão salvar publica no site online.';
   }
 
-  function stopEditMode() {
+  async function stopEditMode() {
     if (itemDialog.open) cancelItemEditor();
     editMode = false;
     document.body.classList.remove('admin-editing');
     editorBar.hidden = true;
     document.removeEventListener('click', interceptEditClick, true);
+    if (supabase) await supabase.auth.signOut();
   }
 
   $('#adminOpen').addEventListener('click', () => {
     $('#adminLoginForm').reset();
     $('#adminLoginError').textContent = '';
     dialog.showModal();
-    $('#adminPassword').focus();
+    $('#adminEmail').focus();
   });
   $('#adminClose').addEventListener('click', () => dialog.close());
   $('#adminLoginForm').addEventListener('submit', async event => {
     event.preventDefault();
-    if (!db) {
-      $('#adminLoginError').textContent = 'O serviço online ainda não está configurado.';
+    const button = event.currentTarget.querySelector('button[type="submit"]');
+    const email = $('#adminEmail').value.trim().toLowerCase();
+    const password = $('#adminPassword').value;
+    const errorLine = $('#adminLoginError');
+    if (!supabase) {
+      errorLine.textContent = 'A conexão com o Supabase ainda não está configurada.';
       return;
     }
-    const { error } = await db.auth.signInWithPassword({
-      email: $('#adminEmail').value.trim(),
-      password: $('#adminPassword').value
-    });
-    if (!error) {
+    button.disabled = true;
+    errorLine.textContent = 'Conferindo acesso…';
+    try {
+      await cloudReady;
+      const { error: loginError } = await supabase.auth.signInWithPassword({ email, password });
+      if (loginError) throw loginError;
+      const { data: allowed, error: accessError } = await supabase.rpc('is_site_admin');
+      if (accessError || allowed !== true) {
+        await supabase.auth.signOut();
+        throw new Error('Este e-mail ainda não foi autorizado para administrar o site.');
+      }
       dialog.close();
       startEditMode();
-    } else {
-      $('#adminLoginError').textContent = 'E-mail ou senha incorretos.';
+    } catch (error) {
+      console.warn('Falha no login administrativo.', error);
+      errorLine.textContent = error.message && error.message.includes('autorizado')
+        ? error.message
+        : 'Não foi possível entrar. Confira o e-mail e a senha e tente novamente.';
       $('#adminPassword').select();
+    } finally {
+      button.disabled = false;
     }
   });
-  $('#adminSave').addEventListener('click', () => saveChanges());
+  $('#adminSave').addEventListener('click', saveChanges);
   $('#adminLogout').addEventListener('click', stopEditMode);
 
   $('#adminPasswordChange').addEventListener('click', () => {
     $('#adminPasswordForm').reset();
     $('#adminPasswordStatus').textContent = '';
     passwordDialog.showModal();
-    $('#adminCurrentPassword').focus();
+    $('#adminNewPassword').focus();
   });
   $('#adminPasswordClose').addEventListener('click', () => passwordDialog.close());
   $('#adminPasswordForm').addEventListener('submit', async event => {
     event.preventDefault();
     const next = $('#adminNewPassword').value;
-    if (!db || next.length < 8) {
-      $('#adminPasswordStatus').textContent = 'A senha deve ter pelo menos 8 caracteres e o serviço online deve estar configurado.';
+    const status = $('#adminPasswordStatus');
+    if (!supabase || next.length < 8) {
+      status.textContent = 'A senha deve ter pelo menos 8 caracteres e o serviço online deve estar configurado.';
       return;
     }
-    const { error } = await db.auth.updateUser({ password: next });
+    status.textContent = 'Atualizando senha…';
+    const { error } = await supabase.auth.updateUser({ password: next });
     if (error) {
-      $('#adminPasswordStatus').textContent = 'Não foi possível alterar a senha: ' + error.message;
+      status.textContent = 'Não foi possível trocar a senha. Tente novamente.';
       return;
     }
     $('#adminPasswordForm').reset();
-    $('#adminPasswordStatus').textContent = 'Senha administrativa alterada com segurança.';
+    status.textContent = 'Senha atualizada com segurança.';
   });
 })();
+

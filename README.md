@@ -232,17 +232,16 @@ O protótipo apresenta a estrutura visual e algumas interações do portal. Para
 - As fotos da Igreja Matriz e do prato de arroz com pequi foram enviadas pelo usuário e recebem crédito correspondente.
 
 ## Painel administrativo
-- Clique em **Editar o site**, entre com a senha e toque diretamente no texto ou na foto que deseja trocar.
+- Clique em **Editar o site**, entre com o e-mail e a senha do administrador e toque diretamente no texto ou na foto que deseja trocar.
 - Faça a alteração na janela que abrir e toque em **Salvar este texto** ou **Salvar esta foto**.
-- A senha inicial é `Montezuma2026!`. No modo de edição, use **Trocar senha** para escolher outra.
-- **Salvar alterações** guarda o conteúdo neste navegador. Para atualizar o site que os visitantes veem, é necessário publicar as mudanças no projeto.
-- Este painel está no próprio navegador e a senha pode ser descoberta por alguém com acesso ao código do site. Use apenas para demonstração; para proteger um site público é necessário autenticação no servidor.
+- Textos e fotos são guardados no Supabase; depois de salvar, todos os visitantes veem a mudança sem novo deploy.
+- A senha é gerenciada pelo Supabase Auth e não fica salva no código do site. O botão **Trocar senha** atualiza a senha da conta conectada.
 
-## Edição online com Supabase
-1. Crie um projeto em https://supabase.com/.
-2. Execute `supabase/schema.sql` no SQL Editor.
-3. Em Authentication > Users, crie a conta administrativa. Mantenha o cadastro público desativado.
-4. Preencha Project URL e a chave publicável em `supabase-config.js`.
-5. Publique os arquivos atualizados no host do portal.
-6. Entre em **Editar o site** com o e-mail e a senha criados no Supabase.
-Textos e imagens são lidos publicamente; somente usuários autenticados podem gravar. Não coloque a chave service_role no front-end.
+## Ativar a conexão Supabase
+1. No Supabase, abra **SQL Editor** e execute [`supabase/schema.sql`](supabase/schema.sql).
+2. Em **Authentication > Users**, crie o usuário administrador. Use o e-mail que você informou e a senha inicial `Montezuma2026!`; troque-a depois pelo painel. Deixe o cadastro público desativado.
+3. No SQL Editor, execute a instrução do arquivo local `supabase/admin-setup.local.sql`. Ele autoriza somente o e-mail de administrador e está excluído do GitHub pelo `.gitignore`.
+4. Publique o projeto no GitHub/Vercel. O ID do projeto e a chave publicável já estão em `supabase-config.js`.
+
+O conteúdo do site pode ser lido publicamente. As políticas RLS deixam somente o e-mail cadastrado em `site_admins` gravar textos e enviar fotos. A chave publicável é própria para o navegador quando as políticas estão ativas; nunca coloque uma chave `service_role` ou `secret` no front-end.
+

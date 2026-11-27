@@ -1,6 +1,7 @@
-// Project Settings > API. Use somente a chave publicável (anon/publishable).
-// Nunca exponha a chave service_role neste arquivo.
-window.montezumaSupabase = {
-  url: 'https://SEU-PROJETO.supabase.co',
-  anonKey: 'SUA_CHAVE_PUBLICAVEL'
-};
+// Chave publicável: pode ser enviada ao navegador quando o RLS está configurado.
+// Nunca coloque uma chave service_role/secret neste arquivo.
+window.montezumaSupabase = window.supabase && window.supabase.createClient(
+  'https://btsickaqdytsqdykoorm.supabase.co',
+  'sb_publishable_uoJWg9SWgYXT1EmrDZScnQ_Gk5Nsdnb'
+);
+
