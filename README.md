@@ -237,3 +237,12 @@ O protótipo apresenta a estrutura visual e algumas interações do portal. Para
 - A senha inicial é `Montezuma2026!`. No modo de edição, use **Trocar senha** para escolher outra.
 - **Salvar alterações** guarda o conteúdo neste navegador. Para atualizar o site que os visitantes veem, é necessário publicar as mudanças no projeto.
 - Este painel está no próprio navegador e a senha pode ser descoberta por alguém com acesso ao código do site. Use apenas para demonstração; para proteger um site público é necessário autenticação no servidor.
+
+## Edição online com Supabase
+1. Crie um projeto em https://supabase.com/.
+2. Execute `supabase/schema.sql` no SQL Editor.
+3. Em Authentication > Users, crie a conta administrativa. Mantenha o cadastro público desativado.
+4. Preencha Project URL e a chave publicável em `supabase-config.js`.
+5. Publique os arquivos atualizados no host do portal.
+6. Entre em **Editar o site** com o e-mail e a senha criados no Supabase.
+Textos e imagens são lidos publicamente; somente usuários autenticados podem gravar. Não coloque a chave service_role no front-end.
