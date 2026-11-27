@@ -1,11 +1,19 @@
-(() => {
+(async () => {
   const $ = selector => document.querySelector(selector);
   const dialog = $('#adminDialog');
   const itemDialog = $('#adminItemDialog');
   const passwordDialog = $('#adminPasswordDialog');
   const storageKey = 'montezumaAdminContentV2';
   const passwordKey = 'montezumaAdminPasswordV1';
-  const defaultPasswordHash = 'e9411c46e12f7348800618d4228f0d1f239dd18060a3d359eb5ba893bee810e1'; // Senha inicial: Montezuma2026!
+  const cloud = window.montezumaSupabase;
+  const db = window.supabase && cloud?.url && cloud?.anonKey && !cloud.url.includes('SEU-PROJETO')
+    ? window.supabase.createClient(cloud.url, cloud.anonKey) : null;
+  let cloudContent = null;
+  if (db) {
+    const { data, error } = await db.from('site_content').select('content').eq('id', 1).maybeSingle();
+    if (error) console.error('Falha ao carregar conteúdo online:', error.message);
+    else cloudContent = data?.content || null;
+  }
   let editingRecord = null;
   let previousValue = null;
   let previousWasChanged = false;
@@ -29,10 +37,10 @@
   });
   const recordById = new Map(records.map(record => [String(record.index), record]));
 
-  let savedContent = {};
-  try {
-    savedContent = JSON.parse(localStorage.getItem(storageKey) || '{}');
-  } catch {}
+  let savedContent = cloudContent || {};
+  if (!cloudContent) {
+    try { savedContent = JSON.parse(localStorage.getItem(storageKey) || '{}'); } catch {}
+  }
   records.forEach(record => {
     const value = savedContent[record.index];
     if (value === undefined) return;
@@ -84,21 +92,42 @@
   editorBar.innerHTML = '<div class="admin-edit-copy"><strong>Modo de edição ligado</strong><span>Clique em qualquer texto ou foto que deseja trocar.</span><small id="adminStatus">As mudanças salvas ficam neste navegador.</small></div><div class="admin-edit-buttons"><button type="button" id="adminPasswordChange">Trocar senha</button><button type="button" id="adminSave" class="admin-primary">Salvar alterações</button><button type="button" id="adminLogout" class="admin-secondary">Terminar</button></div>';
   document.body.append(editorBar);
 
-  function saveChanges() {
+  async function saveChanges() {
+    if (!db) {
+      $('#adminStatus').textContent = 'Configure o Supabase para ativar o salvamento online.';
+      return false;
+    }
     try {
       const values = { ...savedContent };
-      changedRecords.forEach(index => {
+      for (const index of changedRecords) {
         const record = recordById.get(String(index));
-        if (!record) return;
+        if (!record) continue;
         const value = currentValue(record);
-        values[index] = record.type === 'image' && !value.altEdited ? { src: value.src } : value;
+        if (record.type === 'image' && value.src.startsWith('data:image/')) {
+          const blob = await (await fetch(value.src)).blob();
+          const path = `site/${index}-${Date.now()}.webp`;
+          const { error: uploadError } = await db.storage.from('site-media').upload(path, blob, {
+            upsert: true, contentType: blob.type || 'image/webp', cacheControl: '3600'
+          });
+          if (uploadError) throw uploadError;
+          const { data: publicData } = db.storage.from('site-media').getPublicUrl(path);
+          values[index] = { src: publicData.publicUrl, alt: value.alt, altEdited: value.altEdited };
+        } else {
+          values[index] = record.type === 'image' && !value.altEdited ? { src: value.src } : value;
+        }
+      }
+      const { error } = await db.from('site_content').upsert({
+        id: 1, content: values, updated_at: new Date().toISOString()
       });
-      localStorage.setItem(storageKey, JSON.stringify(values));
+      if (error) throw error;
       savedContent = values;
-      $('#adminStatus').textContent = 'Salvo neste navegador. Para os visitantes verem as mudanças, é preciso publicá-las no site.';
+      localStorage.setItem(storageKey, JSON.stringify(values));
+      changedRecords.clear();
+      $('#adminStatus').textContent = 'Publicado online! Todos os visitantes já podem ver as alterações.';
       return true;
-    } catch {
-      $('#adminStatus').textContent = 'Não foi possível salvar. Escolha uma foto menor e tente novamente.';
+    } catch (error) {
+      console.error(error);
+      $('#adminStatus').textContent = 'Erro ao publicar: ' + (error.message || 'verifique a conexão e as configurações.');
       return false;
     }
   }
@@ -193,7 +222,7 @@
   $('#adminItemSave').addEventListener('click', () => {
     if (!editingRecord) return;
     if (editingRecord.type === 'text') apply(editingRecord, $('#adminItemText').value);
-    if (!saveChanges()) return;
+    if (!(await saveChanges())) return;
     editingRecord = null;
     previousValue = null;
     previousWasChanged = false;
@@ -237,16 +266,23 @@
   $('#adminClose').addEventListener('click', () => dialog.close());
   $('#adminLoginForm').addEventListener('submit', async event => {
     event.preventDefault();
-    const expected = localStorage.getItem(passwordKey) || defaultPasswordHash;
-    if (await hash($('#adminPassword').value) === expected) {
+    if (!db) {
+      $('#adminLoginError').textContent = 'O serviço online ainda não está configurado.';
+      return;
+    }
+    const { error } = await db.auth.signInWithPassword({
+      email: $('#adminEmail').value.trim(),
+      password: $('#adminPassword').value
+    });
+    if (!error) {
       dialog.close();
       startEditMode();
     } else {
-      $('#adminLoginError').textContent = 'Senha incorreta. Tente novamente.';
+      $('#adminLoginError').textContent = 'E-mail ou senha incorretos.';
       $('#adminPassword').select();
     }
   });
-  $('#adminSave').addEventListener('click', saveChanges);
+  $('#adminSave').addEventListener('click', () => saveChanges());
   $('#adminLogout').addEventListener('click', stopEditMode);
 
   $('#adminPasswordChange').addEventListener('click', () => {
@@ -258,19 +294,17 @@
   $('#adminPasswordClose').addEventListener('click', () => passwordDialog.close());
   $('#adminPasswordForm').addEventListener('submit', async event => {
     event.preventDefault();
-    const current = $('#adminCurrentPassword').value;
     const next = $('#adminNewPassword').value;
-    const expected = localStorage.getItem(passwordKey) || defaultPasswordHash;
-    if (await hash(current) !== expected) {
-      $('#adminPasswordStatus').textContent = 'A senha atual não confere.';
+    if (!db || next.length < 8) {
+      $('#adminPasswordStatus').textContent = 'A senha deve ter pelo menos 8 caracteres e o serviço online deve estar configurado.';
       return;
     }
-    if (next.length < 8) {
-      $('#adminPasswordStatus').textContent = 'A nova senha precisa ter pelo menos 8 caracteres.';
+    const { error } = await db.auth.updateUser({ password: next });
+    if (error) {
+      $('#adminPasswordStatus').textContent = 'Não foi possível alterar a senha: ' + error.message;
       return;
     }
-    localStorage.setItem(passwordKey, await hash(next));
     $('#adminPasswordForm').reset();
-    $('#adminPasswordStatus').textContent = 'Senha alterada. Na próxima vez, entre com a senha nova.';
+    $('#adminPasswordStatus').textContent = 'Senha administrativa alterada com segurança.';
   });
 })();
