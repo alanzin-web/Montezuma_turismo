@@ -1,31 +1,276 @@
 (() => {
-  const $ = s => document.querySelector(s);
-  const dialog = $('#adminDialog'), key = 'montezumaAdminContentV2', passwordKey = 'montezumaAdminPasswordV1';
+  const $ = selector => document.querySelector(selector);
+  const dialog = $('#adminDialog');
+  const itemDialog = $('#adminItemDialog');
+  const passwordDialog = $('#adminPasswordDialog');
+  const storageKey = 'montezumaAdminContentV2';
+  const passwordKey = 'montezumaAdminPasswordV1';
   const defaultPasswordHash = 'e9411c46e12f7348800618d4228f0d1f239dd18060a3d359eb5ba893bee810e1'; // Senha inicial: Montezuma2026!
-  let areaId = '';
-  const areaNames = { inicio:'Página inicial', 'boas-vindas':'Boas-vindas', atrativos:'Atrativos e lugares', 'fotos-comunidade':'Galeria de fotos', balneario:'Balneário', historia:'História e cultura', experiencias:'Experiências', hospedagem:'Hospedagem', gastronomia:'Gastronomia', comentarios:'Comunidade', planeje:'Planeje sua visita' };
-  const candidates = [...document.querySelectorAll('h1,h2,h3,p,figcaption,[data-i18n],img')].filter(el => !el.closest('#adminDialog') && !el.closest('script') && (el.tagName === 'IMG' || el.textContent.trim()));
-  const records = candidates.map((el, i) => {
-    const section = el.closest('section'); const sid = section?.id || (el.closest('footer') ? 'rodape' : 'cabecalho');
-    const area = areaNames[sid] || (sid === 'rodape' ? 'Rodapé' : sid === 'cabecalho' ? 'Topo do site' : section?.querySelector('h2,h1')?.textContent.trim().replace(/\s+/g,' ').slice(0,40) || 'Outras informações');
-    el.dataset.adminRecord = String(i);
-    return { el, i, area, sid, type: el.tagName === 'IMG' ? 'image' : 'text', label: el.tagName === 'IMG' ? (el.alt || 'Foto do site') : el.textContent.trim().replace(/\s+/g,' ').slice(0,72) || el.dataset.i18n || 'Texto do site' };
+  let editingRecord = null;
+  let previousValue = null;
+  let previousWasChanged = false;
+  const changedRecords = new Set();
+  let editMode = false;
+
+  const candidates = Array.from(document.querySelectorAll('h1,h2,h3,h4,p,figcaption,[data-i18n],img'))
+    .filter(element => !element.closest('#adminDialog,#adminItemDialog,#adminPasswordDialog,script,style'));
+
+  const records = candidates.map((element, index) => {
+    const record = {
+      element,
+      index,
+      type: element.tagName === 'IMG' ? 'image' : 'text',
+      label: element.tagName === 'IMG'
+        ? (element.alt || 'Foto do site')
+        : element.textContent.trim().replace(/\s+/g, ' ').slice(0, 72) || 'Texto do site'
+    };
+    element.dataset.adminRecord = String(index);
+    return record;
   });
-  const original = records.map(r => r.type === 'image' ? r.el.getAttribute('src') : r.el.textContent);
-  let content = {}; try { content = JSON.parse(localStorage.getItem(key) || '{}'); } catch {}
-  records.forEach(r => { const v=content[r.i]; if(typeof v==='string') apply(r,v); });
-  function apply(r,v){ if(r.type==='image') r.el.src=v; else { r.el.textContent=v; r.el.dataset.adminEdited='true'; } }
-  async function hash(value){ const bytes=new TextEncoder().encode(value); const digest=await crypto.subtle.digest('SHA-256',bytes); return [...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,'0')).join(''); }
-  function renderAreas(){ const box=$('#adminAreas'); box.replaceChildren(); const areas=[...new Map(records.map(r=>[r.sid,r.area])).entries()]; areas.forEach(([id,name])=>{const b=document.createElement('button');b.type='button';b.className='admin-area';b.textContent=name;b.onclick=()=>showArea(id,name);box.append(b);}); }
-  function showArea(id,name){ areaId=id; $('#adminAreaTitle').textContent=name; $('#adminEmpty').hidden=true; $('#adminForm').hidden=true; const list=$('#adminFieldList');list.replaceChildren(); records.filter(r=>r.sid===id).forEach(r=>{const b=document.createElement('button');b.type='button';b.className='admin-field';b.innerHTML=`<span>${r.type==='image'?'🖼️':'✏️'}</span><span>${escapeHtml(r.label)}</span><b>›</b>`;b.onclick=()=>edit(r);list.append(b);}); }
-  function edit(r){const form=$('#adminForm');form.replaceChildren();form.hidden=false;$('#adminEmpty').hidden=true;const h=document.createElement('h3');h.textContent=r.type==='image'?'Trocar esta foto':'Mudar este texto';const hint=document.createElement('p');hint.textContent=r.type==='image'?'Escolha uma foto do seu computador.':'Escreva como quer que apareça no site.';const label=document.createElement('label');label.textContent=r.type==='image'?'Escolha a foto':'Novo texto';const input=r.type==='image'?document.createElement('input'):document.createElement('textarea');input.id='adminEditValue';input.type='file'; if(r.type==='image'){input.accept='image/*';input.onchange=()=>{const f=input.files?.[0];if(!f)return;if(f.size>5*1024*1024){alert('Essa foto é grande demais. Escolha uma imagem de até 5 MB.');input.value='';return;}const rd=new FileReader();rd.onload=()=>apply(r,rd.result);rd.readAsDataURL(f);};const preview=document.createElement('img');preview.className='admin-preview';preview.src=r.el.src;form.append(h,hint,preview,label,input);return;}input.removeAttribute('type');input.rows=6;input.value=r.el.textContent;input.oninput=()=>apply(r,input.value);label.htmlFor=input.id;form.append(h,hint,label,input); }
-  function escapeHtml(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-  $('#adminOpen').onclick=()=>{ $('#adminLogin').hidden=false;$('#adminHome').hidden=true;$('#adminPassword').value='';$('#adminLoginError').textContent='';dialog.showModal();$('#adminPassword').focus();};
-  $('#adminLoginForm').onsubmit=async e=>{e.preventDefault();const expected=localStorage.getItem(passwordKey)||defaultPasswordHash;if(await hash($('#adminPassword').value)===expected){$('#adminLogin').hidden=true;$('#adminHome').hidden=false;renderAreas();}else{$('#adminLoginError').textContent='Senha incorreta. Tente novamente.';$('#adminPassword').select();}};
-  ['#adminClose','#adminClosePanel'].forEach(s=>$(s).onclick=()=>dialog.close());
-  $('#adminLogout').onclick=()=>{$('#adminHome').hidden=true;$('#adminLogin').hidden=false;$('#adminPassword').value='';};
-  $('#adminSave').onclick=()=>{try{localStorage.setItem(key,JSON.stringify(Object.fromEntries(records.map(r=>[r.i,r.type==='image'?r.el.getAttribute('src'):r.el.textContent]))));$('#adminStatus').textContent='✅ Salvo! As mudanças aparecem neste navegador.';}catch{$('#adminStatus').textContent='Não deu para salvar. Tente uma foto menor.';}};
-  $('#adminReset').onclick=()=>{if(!confirm('Voltar tudo para o conteúdo original?'))return;localStorage.removeItem(key);records.forEach((r,i)=>{if(r.type==='image')r.el.src=original[i];else{r.el.textContent=original[i];r.el.removeAttribute('data-admin-edited');}});$('#adminStatus').textContent='Conteúdo original restaurado.';if(areaId)showArea(areaId,$('#adminAreaTitle').textContent);};
-  $('#adminPasswordChange').onclick=async()=>{const old=prompt('Digite sua senha atual:');if(old===null)return;const expected=localStorage.getItem(passwordKey)||defaultPasswordHash;if(await hash(old)!==expected){alert('Senha atual incorreta.');return;}const next=prompt('Escolha a nova senha (mínimo 8 caracteres):');if(next===null)return;if(next.length<8){alert('A senha precisa ter pelo menos 8 caracteres.');return;}localStorage.setItem(passwordKey,await hash(next));alert('Senha trocada neste navegador. Guarde-a em um lugar seguro.');};
-  $('#adminExport').onclick=()=>{const clone=document.documentElement.cloneNode(true);records.forEach(r=>{const el=clone.querySelector(`[data-admin-record="${r.i}"]`);if(!el)return;if(r.type==='image')el.setAttribute('src',r.el.getAttribute('src'));else{el.textContent=r.el.textContent;el.setAttribute('data-admin-edited','true');}});const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['<!doctype html>\n'+clone.outerHTML],{type:'text/html'}));a.download='montezuma-site-atualizado.html';a.click();URL.revokeObjectURL(a.href);$('#adminStatus').textContent='⬇️ Baixado! Para publicar, substitua o index.html e envie a pasta para a hospedagem.';};
+  const recordById = new Map(records.map(record => [String(record.index), record]));
+
+  let savedContent = {};
+  try {
+    savedContent = JSON.parse(localStorage.getItem(storageKey) || '{}');
+  } catch {}
+  records.forEach(record => {
+    const value = savedContent[record.index];
+    if (value === undefined) return;
+    const initial = currentValue(record);
+    const savedSrc = typeof value === 'string' ? value : value && value.src;
+    const differs = record.type === 'image'
+      ? savedSrc && savedSrc !== initial.src || Boolean(value && value.altEdited)
+      : typeof value === 'string' && value !== initial;
+    if (differs) {
+      apply(record, value);
+      changedRecords.add(record.index);
+    }
+  });
+
+  function currentValue(record) {
+    if (record.type === 'image') {
+      return { src: record.element.getAttribute('src') || '', alt: record.element.alt || '', altEdited: record.element.dataset.adminAltEdited === 'true' };
+    }
+    return record.element.textContent;
+  }
+
+  function apply(record, value) {
+    if (record.type === 'image') {
+      const image = typeof value === 'string' ? { src: value, alt: record.element.alt } : value;
+      if (image && typeof image.src === 'string') record.element.setAttribute('src', image.src);
+      if (image && typeof image.alt === 'string') {
+        record.element.alt = image.alt;
+        if (image.altEdited) record.element.dataset.adminAltEdited = 'true';
+        else record.element.removeAttribute('data-admin-alt-edited');
+      }
+      return;
+    }
+    if (typeof value === 'string') {
+      record.element.textContent = value;
+      record.element.dataset.adminEdited = 'true';
+    }
+  }
+
+  async function hash(value) {
+    const bytes = new TextEncoder().encode(value);
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(digest)).map(byte => byte.toString(16).padStart(2, '0')).join('');
+  }
+
+  const editorBar = document.createElement('div');
+  editorBar.id = 'adminEditBar';
+  editorBar.className = 'admin-edit-bar';
+  editorBar.hidden = true;
+  editorBar.innerHTML = '<div class="admin-edit-copy"><strong>Modo de edição ligado</strong><span>Clique em qualquer texto ou foto que deseja trocar.</span><small id="adminStatus">As mudanças salvas ficam neste navegador.</small></div><div class="admin-edit-buttons"><button type="button" id="adminPasswordChange">Trocar senha</button><button type="button" id="adminSave" class="admin-primary">Salvar alterações</button><button type="button" id="adminLogout" class="admin-secondary">Terminar</button></div>';
+  document.body.append(editorBar);
+
+  function saveChanges() {
+    try {
+      const values = { ...savedContent };
+      changedRecords.forEach(index => {
+        const record = recordById.get(String(index));
+        if (!record) return;
+        const value = currentValue(record);
+        values[index] = record.type === 'image' && !value.altEdited ? { src: value.src } : value;
+      });
+      localStorage.setItem(storageKey, JSON.stringify(values));
+      savedContent = values;
+      $('#adminStatus').textContent = 'Salvo neste navegador. Para os visitantes verem as mudanças, é preciso publicá-las no site.';
+      return true;
+    } catch {
+      $('#adminStatus').textContent = 'Não foi possível salvar. Escolha uma foto menor e tente novamente.';
+      return false;
+    }
+  }
+
+  async function photoToWebp(file) {
+    if (file.size > 15 * 1024 * 1024) throw new Error('A foto precisa ter até 15 MB.');
+    const source = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error('Não foi possível abrir esta foto.'));
+      reader.readAsDataURL(file);
+    });
+    const image = new Image();
+    image.src = source;
+    await new Promise((resolve, reject) => {
+      image.onload = resolve;
+      image.onerror = () => reject(new Error('Este arquivo não parece ser uma foto.'));
+    });
+    const scale = Math.min(1, 1600 / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#ffffff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const result = canvas.toDataURL('image/webp', 0.82);
+    if (result === 'data:,') throw new Error('Não foi possível preparar esta foto.');
+    return result;
+  }
+
+  function openItemEditor(record) {
+    editingRecord = record;
+    previousValue = currentValue(record);
+    previousWasChanged = changedRecords.has(record.index);
+    const title = record.type === 'image'
+      ? 'Trocar esta foto'
+      : 'Mudar este texto';
+    $('#adminItemTitle').textContent = title;
+    $('#adminItemDescription').textContent = record.type === 'image'
+      ? 'Escolha uma foto do seu computador. Ela será ajustada automaticamente.'
+      : 'Digite o texto novo e veja a mudança na página.';
+    $('#adminTextEditArea').hidden = record.type === 'image';
+    $('#adminPhotoEditArea').hidden = record.type !== 'image';
+    $('#adminItemText').value = record.type === 'image' ? '' : record.element.textContent.trim();
+    $('#adminItemPhoto').value = '';
+    $('#adminItemAlt').value = record.type === 'image' ? record.element.alt : '';
+    $('#adminItemPreview').src = record.type === 'image' ? record.element.src : '';
+    $('#adminPhotoError').textContent = '';
+    $('#adminItemSave').textContent = record.type === 'image' ? 'Salvar esta foto' : 'Salvar este texto';
+    itemDialog.showModal();
+
+    $('#adminItemText').oninput = () => { apply(record, $('#adminItemText').value); changedRecords.add(record.index); };
+    $('#adminItemAlt').oninput = () => { apply(record, { src: record.element.getAttribute('src') || '', alt: $('#adminItemAlt').value, altEdited: true }); changedRecords.add(record.index); };
+    $('#adminItemPhoto').onchange = async () => {
+      const file = $('#adminItemPhoto').files && $('#adminItemPhoto').files[0];
+      if (!file) return;
+      $('#adminPhotoError').textContent = 'Preparando a foto…';
+      try {
+        const src = await photoToWebp(file);
+        const value = { src, alt: $('#adminItemAlt').value || file.name.replace(/\.[^.]+$/, ''), altEdited: true };
+        apply(record, value);
+        changedRecords.add(record.index);
+        $('#adminItemPreview').src = src;
+        $('#adminItemAlt').value = value.alt;
+        $('#adminPhotoError').textContent = 'Foto pronta. Toque em “Salvar esta foto”.';
+      } catch (error) {
+        $('#adminPhotoError').textContent = error.message || 'Não foi possível usar esta foto.';
+        $('#adminItemPhoto').value = '';
+      }
+    };
+  }
+
+  function cancelItemEditor() {
+    if (editingRecord) apply(editingRecord, previousValue);
+    if (editingRecord && !previousWasChanged) changedRecords.delete(editingRecord.index);
+    editingRecord = null;
+    previousValue = null;
+    previousWasChanged = false;
+    if (itemDialog.open) itemDialog.close();
+  }
+
+  $('#adminItemCancel').addEventListener('click', cancelItemEditor);
+  $('#adminItemClose').addEventListener('click', cancelItemEditor);
+  itemDialog.addEventListener('cancel', () => {
+    if (editingRecord) apply(editingRecord, previousValue);
+    if (editingRecord && !previousWasChanged) changedRecords.delete(editingRecord.index);
+    editingRecord = null;
+    previousValue = null;
+    previousWasChanged = false;
+  });
+  $('#adminItemSave').addEventListener('click', () => {
+    if (!editingRecord) return;
+    if (editingRecord.type === 'text') apply(editingRecord, $('#adminItemText').value);
+    if (!saveChanges()) return;
+    editingRecord = null;
+    previousValue = null;
+    previousWasChanged = false;
+    itemDialog.close();
+  });
+
+  function interceptEditClick(event) {
+    if (!editMode || event.target.closest('#adminEditBar,#adminItemDialog,#adminPasswordDialog,#adminDialog')) return;
+    const element = event.target.closest('[data-admin-record]');
+    if (!element) return;
+    const record = recordById.get(element.dataset.adminRecord);
+    if (!record) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+    openItemEditor(record);
+  }
+
+  function startEditMode() {
+    editMode = true;
+    document.body.classList.add('admin-editing');
+    editorBar.hidden = false;
+    document.addEventListener('click', interceptEditClick, true);
+    $('#adminStatus').textContent = 'Clique em um texto ou foto. As mudanças salvas ficam neste navegador.';
+  }
+
+  function stopEditMode() {
+    if (itemDialog.open) cancelItemEditor();
+    editMode = false;
+    document.body.classList.remove('admin-editing');
+    editorBar.hidden = true;
+    document.removeEventListener('click', interceptEditClick, true);
+  }
+
+  $('#adminOpen').addEventListener('click', () => {
+    $('#adminLoginForm').reset();
+    $('#adminLoginError').textContent = '';
+    dialog.showModal();
+    $('#adminPassword').focus();
+  });
+  $('#adminClose').addEventListener('click', () => dialog.close());
+  $('#adminLoginForm').addEventListener('submit', async event => {
+    event.preventDefault();
+    const expected = localStorage.getItem(passwordKey) || defaultPasswordHash;
+    if (await hash($('#adminPassword').value) === expected) {
+      dialog.close();
+      startEditMode();
+    } else {
+      $('#adminLoginError').textContent = 'Senha incorreta. Tente novamente.';
+      $('#adminPassword').select();
+    }
+  });
+  $('#adminSave').addEventListener('click', saveChanges);
+  $('#adminLogout').addEventListener('click', stopEditMode);
+
+  $('#adminPasswordChange').addEventListener('click', () => {
+    $('#adminPasswordForm').reset();
+    $('#adminPasswordStatus').textContent = '';
+    passwordDialog.showModal();
+    $('#adminCurrentPassword').focus();
+  });
+  $('#adminPasswordClose').addEventListener('click', () => passwordDialog.close());
+  $('#adminPasswordForm').addEventListener('submit', async event => {
+    event.preventDefault();
+    const current = $('#adminCurrentPassword').value;
+    const next = $('#adminNewPassword').value;
+    const expected = localStorage.getItem(passwordKey) || defaultPasswordHash;
+    if (await hash(current) !== expected) {
+      $('#adminPasswordStatus').textContent = 'A senha atual não confere.';
+      return;
+    }
+    if (next.length < 8) {
+      $('#adminPasswordStatus').textContent = 'A nova senha precisa ter pelo menos 8 caracteres.';
+      return;
+    }
+    localStorage.setItem(passwordKey, await hash(next));
+    $('#adminPasswordForm').reset();
+    $('#adminPasswordStatus').textContent = 'Senha alterada. Na próxima vez, entre com a senha nova.';
+  });
 })();

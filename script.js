@@ -120,7 +120,7 @@ function setLanguage(language) {
   document.documentElement.lang = language === 'pt' ? 'pt-BR' : language;
   $$('[data-i18n]').forEach(el => { if(el.dataset.adminEdited==='true') return; const key=el.dataset.i18n; if(translations[language][key]) el.innerHTML=translations[language][key]; });
   $$('[data-i18n-placeholder]').forEach(el => { const key=el.dataset.i18nPlaceholder; if(translations[language][key]) el.placeholder=translations[language][key]; });
-  $$('[data-i18n-alt]').forEach(el => { const key=el.dataset.i18nAlt; if(translations[language][key]) el.alt=translations[language][key]; });
+  $$('[data-i18n-alt]').forEach(el => { if(el.dataset.adminAltEdited==='true') return; const key=el.dataset.i18nAlt; if(translations[language][key]) el.alt=translations[language][key]; });
   $$('[data-i18n-aria-label]').forEach(el => { const key=el.dataset.i18nAriaLabel; if(translations[language][key]) el.setAttribute('aria-label',translations[language][key]); });
   $$('[data-i18n-title]').forEach(el => { const key=el.dataset.i18nTitle; if(translations[language][key]) el.title=translations[language][key]; });
   $('#languageSwitch').innerHTML = language.toUpperCase() + ' <span>⌄</span>';

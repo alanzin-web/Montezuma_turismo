@@ -232,8 +232,8 @@ O protótipo apresenta a estrutura visual e algumas interações do portal. Para
 - As fotos da Igreja Matriz e do prato de arroz com pequi foram enviadas pelo usuário e recebem crédito correspondente.
 
 ## Painel administrativo
-- Abra o site e clique em **Admin ⚙** para entrar no painel.
-- Senha inicial: `Montezuma2026!`. Troque-a pelo botão **Trocar senha** dentro do painel.
-- Escolha uma área, clique em um texto ou foto, faça a alteração e clique em **Salvar alterações**.
-- O conteúdo fica salvo no navegador usado. **Baixar site atualizado** gera uma página HTML; para atualizar a versão hospedada, substitua os arquivos e publique novamente.
+- Clique em **Editar o site**, entre com a senha e toque diretamente no texto ou na foto que deseja trocar.
+- Faça a alteração na janela que abrir e toque em **Salvar este texto** ou **Salvar esta foto**.
+- A senha inicial é `Montezuma2026!`. No modo de edição, use **Trocar senha** para escolher outra.
+- **Salvar alterações** guarda o conteúdo neste navegador. Para atualizar o site que os visitantes veem, é necessário publicar as mudanças no projeto.
 - Este painel está no próprio navegador e a senha pode ser descoberta por alguém com acesso ao código do site. Use apenas para demonstração; para proteger um site público é necessário autenticação no servidor.
