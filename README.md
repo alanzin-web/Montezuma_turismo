@@ -224,7 +224,7 @@ O protótipo apresenta a estrutura visual e algumas interações do portal. Para
 
 
 ## Atualização de fotos, atrativos e rotas
-- O logo enviado pelo usuário está em assets/logo-montezuma.jpeg e também é usado como favicon.
+- O logo enviado pelo usuário está em logo-montezuma.jpeg e também é usado como favicon.
 - O carrossel tem sete cenas, narração curta, avanço automático mais rápido e controles sobre a base da foto.
 - As fotos do Balneário vêm da galeria oficial da Prefeitura. Como o fotógrafo individual não é indicado na página municipal, os créditos identificam a Prefeitura e deixam essa informação explícita.
 - As paisagens do Wikimedia Commons mantêm links para o arquivo, autor e licença junto da imagem.
