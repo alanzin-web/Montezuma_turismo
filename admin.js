@@ -9,6 +9,15 @@
   let previousValue = null;
   let previousWasChanged = false;
   const changedRecords = new Set();
+  let passwordRecoveryMode = false;
+
+  const loginForm = $('#adminLoginForm');
+  const forgotPasswordButton = document.createElement('button');
+  forgotPasswordButton.type = 'button';
+  forgotPasswordButton.id = 'adminForgotPassword';
+  forgotPasswordButton.className = 'admin-forgot-password';
+  forgotPasswordButton.textContent = 'Esqueci minha senha';
+  loginForm.querySelector('button[type="submit"]').insertAdjacentElement('beforebegin', forgotPasswordButton);
 
   const candidates = Array.from(document.querySelectorAll('h1,h2,h3,h4,p,figcaption,[data-i18n],img'))
     .filter(element => !element.closest('#adminDialog,#adminItemDialog,#adminPasswordDialog,script,style'));
@@ -330,16 +339,48 @@
   $('#adminOpen').addEventListener('click', () => {
     $('#adminLoginForm').reset();
     $('#adminLoginError').textContent = '';
+    $('#adminLoginError').classList.remove('is-success');
     dialog.showModal();
     $('#adminEmail').focus();
   });
   $('#adminClose').addEventListener('click', () => dialog.close());
+  $('#adminForgotPassword').addEventListener('click', async () => {
+    const emailInput = $('#adminEmail');
+    const email = emailInput.value.trim().toLowerCase();
+    const status = $('#adminLoginError');
+    const button = $('#adminForgotPassword');
+    status.classList.remove('is-success');
+    if (!supabase) {
+      status.textContent = 'A conexão com o Supabase ainda não está configurada.';
+      return;
+    }
+    if (!emailInput.checkValidity()) {
+      status.textContent = 'Digite o e-mail usado para entrar no painel.';
+      emailInput.focus();
+      emailInput.reportValidity();
+      return;
+    }
+    button.disabled = true;
+    status.textContent = 'Enviando pedido de redefinição…';
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(email);
+      if (error) throw error;
+      status.classList.add('is-success');
+      status.textContent = 'Pedido enviado. Se este e-mail estiver cadastrado, confira a caixa de entrada e o spam para abrir o link.';
+    } catch (error) {
+      console.warn('Falha ao solicitar redefinição de senha.', error);
+      status.textContent = 'Não foi possível solicitar agora. Tente novamente em instantes.';
+    } finally {
+      button.disabled = false;
+    }
+  });
   $('#adminLoginForm').addEventListener('submit', async event => {
     event.preventDefault();
     const button = event.currentTarget.querySelector('button[type="submit"]');
     const email = $('#adminEmail').value.trim().toLowerCase();
     const password = $('#adminPassword').value;
     const errorLine = $('#adminLoginError');
+    errorLine.classList.remove('is-success');
     if (!supabase) {
       errorLine.textContent = 'A conexão com o Supabase ainda não está configurada.';
       return;
@@ -371,12 +412,32 @@
   $('#adminLogout').addEventListener('click', stopEditMode);
 
   $('#adminPasswordChange').addEventListener('click', () => {
+    passwordRecoveryMode = false;
+    passwordDialog.querySelector('h2').textContent = 'Trocar senha';
+    passwordDialog.querySelector('.admin-login > p').textContent = 'Escolha uma senha com pelo menos 8 caracteres.';
     $('#adminPasswordForm').reset();
     $('#adminPasswordStatus').textContent = '';
     passwordDialog.showModal();
     $('#adminNewPassword').focus();
   });
   $('#adminPasswordClose').addEventListener('click', () => passwordDialog.close());
+  passwordDialog.addEventListener('close', () => {
+    if (!passwordRecoveryMode) return;
+    passwordRecoveryMode = false;
+    if (supabase) supabase.auth.signOut();
+  });
+  if (supabase) {
+    supabase.auth.onAuthStateChange(event => {
+      if (event !== 'PASSWORD_RECOVERY') return;
+      passwordRecoveryMode = true;
+      passwordDialog.querySelector('h2').textContent = 'Crie uma nova senha';
+      passwordDialog.querySelector('.admin-login > p').textContent = 'Digite sua nova senha para voltar a entrar no painel.';
+      $('#adminPasswordForm').reset();
+      $('#adminPasswordStatus').textContent = '';
+      if (!passwordDialog.open) passwordDialog.showModal();
+      $('#adminNewPassword').focus();
+    });
+  }
   $('#adminPasswordForm').addEventListener('submit', async event => {
     event.preventDefault();
     const next = $('#adminNewPassword').value;
@@ -393,6 +454,16 @@
     }
     $('#adminPasswordForm').reset();
     status.textContent = 'Senha atualizada com segurança.';
+    if (passwordRecoveryMode) {
+      passwordRecoveryMode = false;
+      await supabase.auth.signOut();
+      passwordDialog.close();
+      $('#adminLoginForm').reset();
+      $('#adminLoginError').classList.remove('is-success');
+      $('#adminLoginError').textContent = 'Senha alterada. Entre no painel com sua nova senha.';
+      if (!dialog.open) dialog.showModal();
+      $('#adminPassword').focus();
+    }
   });
 })();
 
