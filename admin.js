@@ -10,14 +10,41 @@
   let previousWasChanged = false;
   const changedRecords = new Set();
   let passwordRecoveryMode = false;
+  let recoveryEmail = '';
 
   const loginForm = $('#adminLoginForm');
   const forgotPasswordButton = document.createElement('button');
   forgotPasswordButton.type = 'button';
   forgotPasswordButton.id = 'adminForgotPassword';
   forgotPasswordButton.className = 'admin-forgot-password';
-  forgotPasswordButton.textContent = 'Esqueci minha senha';
+  forgotPasswordButton.textContent = 'Enviar ou reenviar e-mail de recuperação';
   loginForm.querySelector('button[type="submit"]').insertAdjacentElement('beforebegin', forgotPasswordButton);
+
+  const passwordForm = $('#adminPasswordForm');
+  const resendRecoveryButton = document.createElement('button');
+  resendRecoveryButton.type = 'button';
+  resendRecoveryButton.id = 'adminResendRecovery';
+  resendRecoveryButton.className = 'admin-forgot-password';
+  resendRecoveryButton.textContent = 'Reenviar e-mail de recuperação';
+  resendRecoveryButton.hidden = true;
+  passwordForm.querySelector('button[type="submit"]').insertAdjacentElement('beforebegin', resendRecoveryButton);
+
+  async function sendRecoveryEmail(email, button, status) {
+    button.disabled = true;
+    status.textContent = 'Enviando e-mail de recuperação…';
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(email);
+      if (error) throw error;
+      status.textContent = 'Pedido enviado. Confira a caixa de entrada e o spam.';
+      return true;
+    } catch (error) {
+      console.warn('Falha ao solicitar redefinição de senha.', error);
+      status.textContent = 'Não foi possível enviar agora. Aguarde um pouco e tente novamente.';
+      return false;
+    } finally {
+      button.disabled = false;
+    }
+  }
 
   const candidates = Array.from(document.querySelectorAll('h1,h2,h3,h4,p,figcaption,[data-i18n],img'))
     .filter(element => !element.closest('#adminDialog,#adminItemDialog,#adminPasswordDialog,script,style'));
@@ -349,6 +376,7 @@
     const email = emailInput.value.trim().toLowerCase();
     const status = $('#adminLoginError');
     const button = $('#adminForgotPassword');
+    recoveryEmail = email;
     status.classList.remove('is-success');
     if (!supabase) {
       status.textContent = 'A conexão com o Supabase ainda não está configurada.';
@@ -360,18 +388,10 @@
       emailInput.reportValidity();
       return;
     }
-    button.disabled = true;
-    status.textContent = 'Enviando pedido de redefinição…';
-    try {
-      const { error } = await supabase.auth.resetPasswordForEmail(email);
-      if (error) throw error;
+    const sent = await sendRecoveryEmail(email, button, status);
+    if (sent) {
       status.classList.add('is-success');
       status.textContent = 'Pedido enviado. Se este e-mail estiver cadastrado, confira a caixa de entrada e o spam para abrir o link.';
-    } catch (error) {
-      console.warn('Falha ao solicitar redefinição de senha.', error);
-      status.textContent = 'Não foi possível solicitar agora. Tente novamente em instantes.';
-    } finally {
-      button.disabled = false;
     }
   });
   $('#adminLoginForm').addEventListener('submit', async event => {
@@ -416,6 +436,7 @@
     passwordDialog.querySelector('h2').textContent = 'Trocar senha';
     passwordDialog.querySelector('.admin-login > p').textContent = 'Escolha uma senha com pelo menos 8 caracteres.';
     $('#adminPasswordForm').reset();
+    resendRecoveryButton.hidden = true;
     $('#adminPasswordStatus').textContent = '';
     passwordDialog.showModal();
     $('#adminNewPassword').focus();
@@ -427,17 +448,27 @@
     if (supabase) supabase.auth.signOut();
   });
   if (supabase) {
-    supabase.auth.onAuthStateChange(event => {
+    supabase.auth.onAuthStateChange((event, session) => {
       if (event !== 'PASSWORD_RECOVERY') return;
       passwordRecoveryMode = true;
+      recoveryEmail = session?.user?.email || recoveryEmail || $('#adminEmail').value.trim().toLowerCase();
       passwordDialog.querySelector('h2').textContent = 'Crie uma nova senha';
-      passwordDialog.querySelector('.admin-login > p').textContent = 'Digite sua nova senha para voltar a entrar no painel.';
+      passwordDialog.querySelector('.admin-login > p').textContent = 'Digite sua nova senha. Se o e-mail não chegou, você pode pedir outro abaixo.';
       $('#adminPasswordForm').reset();
+      resendRecoveryButton.hidden = false;
       $('#adminPasswordStatus').textContent = '';
       if (!passwordDialog.open) passwordDialog.showModal();
       $('#adminNewPassword').focus();
     });
   }
+  resendRecoveryButton.addEventListener('click', async () => {
+    const status = $('#adminPasswordStatus');
+    if (!supabase || !recoveryEmail) {
+      status.textContent = 'Volte à tela de entrada e informe seu e-mail para pedir um novo link.';
+      return;
+    }
+    await sendRecoveryEmail(recoveryEmail, resendRecoveryButton, status);
+  });
   $('#adminPasswordForm').addEventListener('submit', async event => {
     event.preventDefault();
     const next = $('#adminNewPassword').value;
